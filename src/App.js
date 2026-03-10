@@ -2,6 +2,82 @@ import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import './App.css';
 
+// API Service - Add this at the top of App.js
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+
+const api = {
+  async request(endpoint, options = {}) {
+    try {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        headers: {
+          'Content-Type': 'application/json',
+          ...options.headers,
+        },
+        ...options,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'API request failed');
+      }
+
+      return data;
+    } catch (error) {
+      console.error('API Error:', error);
+      throw error;
+    }
+  },
+
+  // Students API methods
+  async getStudents(params = {}) {
+    const queryString = new URLSearchParams(params).toString();
+    return this.request(`/students?${queryString}`);
+  },
+
+  async getStudent(id) {
+    return this.request(`/students/${id}`);
+  },
+
+  async createStudent(data) {
+    return this.request('/students', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateStudent(id, data) {
+    return this.request(`/students/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteStudent(id) {
+    return this.request(`/students/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async getStats() {
+    return this.request('/students/stats/overview');
+  },
+
+  async bulkCreate(students) {
+    return this.request('/students/bulk', {
+      method: 'POST',
+      body: JSON.stringify(students),
+    });
+  },
+
+  async bulkDelete(ids) {
+    return this.request('/students/bulk', {
+      method: 'DELETE',
+      body: JSON.stringify(ids),
+    });
+  }
+};
+
 function App() {
   const [students, setStudents] = useState([]);
   const [filteredStudents, setFilteredStudents] = useState([]);
@@ -16,110 +92,131 @@ function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(5);
   const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
+  const [stats, setStats] = useState({
+    total: 0,
+    averageAge: 0,
+    computerScience: 0,
+    engineering: 0,
+    activeStudents: 0,
+    averageGrade: '0.00'
+  });
 
-  // Load initial data with loading simulation
+  // Load data from backend
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const initialData = [
-        { 
-          id: 1, 
-          name: 'Emma Watson', 
-          email: 'emma.watson@university.edu', 
-          age: 22, 
-          course: 'Computer Science', 
-          grade: 'A+', 
-          enrollmentDate: '2023-09-01',
-          phone: '+1 234-567-8901',
-          address: '123 College Ave, Boston, MA',
-          avatar: 'EW',
-          status: 'active'
-        },
-        { 
-          id: 2, 
-          name: 'James Rodriguez', 
-          email: 'james.r@university.edu', 
-          age: 24, 
-          course: 'Engineering', 
-          grade: 'B+', 
-          enrollmentDate: '2023-09-01',
-          phone: '+1 234-567-8902',
-          address: '456 University St, Boston, MA',
-          avatar: 'JR',
-          status: 'active'
-        },
-        { 
-          id: 3, 
-          name: 'Sophia Chen', 
-          email: 'sophia.chen@university.edu', 
-          age: 23, 
-          course: 'Mathematics', 
-          grade: 'A-', 
-          enrollmentDate: '2023-09-01',
-          phone: '+1 234-567-8903',
-          address: '789 Campus Rd, Boston, MA',
-          avatar: 'SC',
-          status: 'active'
-        },
-        { 
-          id: 4, 
-          name: 'Michael Brown', 
-          email: 'michael.b@university.edu', 
-          age: 21, 
-          course: 'Physics', 
-          grade: 'B', 
-          enrollmentDate: '2024-01-15',
-          phone: '+1 234-567-8904',
-          address: '321 Science Blvd, Boston, MA',
-          avatar: 'MB',
-          status: 'inactive'
-        },
-        { 
-          id: 5, 
-          name: 'Lisa Anderson', 
-          email: 'lisa.a@university.edu', 
-          age: 22, 
-          course: 'Computer Science', 
-          grade: 'A', 
-          enrollmentDate: '2023-09-01',
-          phone: '+1 234-567-8905',
-          address: '555 Tech Park, Boston, MA',
-          avatar: 'LA',
-          status: 'active'
-        },
-        { 
-          id: 6, 
-          name: 'David Kim', 
-          email: 'david.kim@university.edu', 
-          age: 25, 
-          course: 'Engineering', 
-          grade: 'A-', 
-          enrollmentDate: '2023-09-01',
-          phone: '+1 234-567-8906',
-          address: '777 Innovation Dr, Boston, MA',
-          avatar: 'DK',
-          status: 'active'
-        },
-        { 
-          id: 7, 
-          name: 'Maria Garcia', 
-          email: 'maria.g@university.edu', 
-          age: 23, 
-          course: 'Computer Science', 
-          grade: 'B+', 
-          enrollmentDate: '2024-01-15',
-          phone: '+1 234-567-8907',
-          address: '999 Data St, Boston, MA',
-          avatar: 'MG',
-          status: 'active'
-        }
-      ];
-      setStudents(initialData);
-      setFilteredStudents(initialData);
-      setLoading(false);
-    }, 2000);
-
-    return () => clearTimeout(timer);
+    loadData();
   }, []);
+
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      
+      // Try to load from backend, fallback to mock data if backend not available
+      try {
+        const [studentsData, statsData] = await Promise.all([
+          api.getStudents({ limit: 100 }),
+          api.getStats(),
+        ]);
+        
+        setStudents(studentsData.data || []);
+        setFilteredStudents(studentsData.data || []);
+        
+        // Update stats from backend
+        if (statsData) {
+          setStats({
+            total: statsData.total || 0,
+            averageAge: statsData.averageAge || 0,
+            computerScience: statsData.courseDistribution?.find(c => c.course === 'Computer Science')?.count || 0,
+            engineering: statsData.courseDistribution?.find(c => c.course === 'Engineering')?.count || 0,
+            activeStudents: statsData.activeStudents || 0,
+            averageGrade: calculateAverageGrade(studentsData.data || [])
+          });
+        }
+      } catch (error) {
+        console.log('Backend not available, using mock data');
+        // Fallback to mock data if backend is not available
+        const mockData = [
+          { 
+            id: '1', 
+            name: 'Emma Watson', 
+            email: 'emma.watson@university.edu', 
+            age: 22, 
+            course: 'Computer Science', 
+            grade: 'A+', 
+            enrollmentDate: '2023-09-01',
+            phone: '+1 234-567-8901',
+            address: '123 College Ave, Boston, MA',
+            status: 'active'
+          },
+          { 
+            id: '2', 
+            name: 'James Rodriguez', 
+            email: 'james.r@university.edu', 
+            age: 24, 
+            course: 'Engineering', 
+            grade: 'B+', 
+            enrollmentDate: '2023-09-01',
+            phone: '+1 234-567-8902',
+            address: '456 University St, Boston, MA',
+            status: 'active'
+          },
+          { 
+            id: '3', 
+            name: 'Sophia Chen', 
+            email: 'sophia.chen@university.edu', 
+            age: 23, 
+            course: 'Mathematics', 
+            grade: 'A-', 
+            enrollmentDate: '2023-09-01',
+            phone: '+1 234-567-8903',
+            address: '789 Campus Rd, Boston, MA',
+            status: 'active'
+          },
+          { 
+            id: '4', 
+            name: 'Michael Brown', 
+            email: 'michael.b@university.edu', 
+            age: 21, 
+            course: 'Physics', 
+            grade: 'B', 
+            enrollmentDate: '2024-01-15',
+            phone: '+1 234-567-8904',
+            address: '321 Science Blvd, Boston, MA',
+            status: 'inactive'
+          },
+          { 
+            id: '5', 
+            name: 'Lisa Anderson', 
+            email: 'lisa.a@university.edu', 
+            age: 22, 
+            course: 'Computer Science', 
+            grade: 'A', 
+            enrollmentDate: '2023-09-01',
+            phone: '+1 234-567-8905',
+            address: '555 Tech Park, Boston, MA',
+            status: 'active'
+          }
+        ];
+        setStudents(mockData);
+        setFilteredStudents(mockData);
+        
+        // Calculate stats from mock data
+        setStats({
+          total: mockData.length,
+          averageAge: Math.round(mockData.reduce((acc, s) => acc + s.age, 0) / mockData.length),
+          computerScience: mockData.filter(s => s.course === 'Computer Science').length,
+          engineering: mockData.filter(s => s.course === 'Engineering').length,
+          activeStudents: mockData.filter(s => s.status === 'active').length,
+          averageGrade: calculateAverageGrade(mockData)
+        });
+      }
+      
+      setLoading(false);
+    } catch (error) {
+      console.error('Failed to load data:', error);
+      showNotification('Failed to load data', 'error');
+      setLoading(false);
+    }
+  };
 
   // Filter and sort students
   useEffect(() => {
@@ -128,10 +225,10 @@ function App() {
     // Apply search filter
     if (searchTerm) {
       filtered = filtered.filter(student => 
-        student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.course.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.grade.toLowerCase().includes(searchTerm.toLowerCase())
+        student.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.course?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.grade?.toLowerCase().includes(searchTerm.toLowerCase())
       );
     }
     
@@ -161,32 +258,34 @@ function App() {
     setTimeout(() => setNotification({ show: false, message: '', type: '' }), 3000);
   };
 
+  const calculateAverageGrade = (studentsList) => {
+    const gradeMap = { 'A+': 4.3, 'A': 4.0, 'A-': 3.7, 'B+': 3.3, 'B': 3.0, 'B-': 2.7, 'C+': 2.3, 'C': 2.0 };
+    const total = studentsList.reduce((acc, s) => acc + (gradeMap[s.grade] || 0), 0);
+    return (total / (studentsList.length || 1)).toFixed(2);
+  };
+
   const validateStudent = (data) => {
     const errors = {};
     
-    // Name validation
-    if (!data.name.trim()) {
+    if (!data.name?.trim()) {
       errors.name = 'Name is required';
     } else if (data.name.trim().length < 3) {
       errors.name = 'Name must be at least 3 characters';
     }
     
-    // Email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!data.email.trim()) {
+    if (!data.email?.trim()) {
       errors.email = 'Email is required';
     } else if (!emailRegex.test(data.email)) {
       errors.email = 'Please enter a valid email address';
     }
     
-    // Age validation
     if (!data.age) {
       errors.age = 'Age is required';
     } else if (isNaN(data.age) || data.age < 16 || data.age > 100) {
       errors.age = 'Age must be between 16 and 100';
     }
     
-    // Phone validation (optional but format check)
     if (data.phone && !/^[\d\s\-+()]{10,}$/.test(data.phone)) {
       errors.phone = 'Please enter a valid phone number';
     }
@@ -194,49 +293,88 @@ function App() {
     return errors;
   };
 
-  const handleAddStudent = (studentData) => {
+  const handleAddStudent = async (studentData) => {
     const errors = validateStudent(studentData);
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
     }
     
-    setLoading(true);
-    setTimeout(() => {
-      const newStudent = {
-        ...studentData,
-        id: Date.now(),
-        enrollmentDate: new Date().toISOString().split('T')[0],
-        avatar: studentData.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2),
-        status: 'active'
-      };
-      setStudents([...students, newStudent]);
-      setShowForm(false);
-      setFormErrors({});
+    try {
+      setLoading(true);
+      
+      // Try to save to backend
+      try {
+        const newStudent = await api.createStudent({
+          ...studentData,
+          age: parseInt(studentData.age),
+          enrollmentDate: new Date().toISOString().split('T')[0],
+          status: 'active'
+        });
+        
+        await loadData(); // Reload to get updated list
+        setShowForm(false);
+        setFormErrors({});
+        showNotification('🎉 Student added successfully!', 'success');
+      } catch (error) {
+        // Fallback to local state if backend fails
+        const newStudent = {
+          ...studentData,
+          id: Date.now().toString(),
+          age: parseInt(studentData.age),
+          enrollmentDate: new Date().toISOString().split('T')[0],
+          status: 'active'
+        };
+        setStudents([...students, newStudent]);
+        setShowForm(false);
+        setFormErrors({});
+        showNotification('🎉 Student added successfully! (Local)', 'success');
+        setLoading(false);
+      }
+    } catch (error) {
+      showNotification(error.message || 'Failed to add student', 'error');
       setLoading(false);
-      showNotification('🎉 Student added successfully!', 'success');
-    }, 1000);
+    }
   };
 
-  const handleUpdateStudent = (updatedData) => {
+  const handleUpdateStudent = async (updatedData) => {
     const errors = validateStudent(updatedData);
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
     }
     
-    setLoading(true);
-    setTimeout(() => {
-      const updatedStudents = students.map(student => 
-        student.id === updatedData.id ? { ...updatedData, avatar: student.avatar } : student
-      );
-      setStudents(updatedStudents);
-      setEditingStudent(null);
-      setShowForm(false);
-      setFormErrors({});
+    try {
+      setLoading(true);
+      
+      // Try to update in backend
+      try {
+        await api.updateStudent(updatedData.id, {
+          ...updatedData,
+          age: parseInt(updatedData.age)
+        });
+        
+        await loadData();
+        setEditingStudent(null);
+        setShowForm(false);
+        setFormErrors({});
+        showNotification('✏️ Student updated successfully!', 'info');
+      } catch (error) {
+        // Fallback to local state
+        const updatedStudents = students.map(student => 
+          student.id === updatedData.id ? { ...updatedData, age: parseInt(updatedData.age) } : student
+        );
+        setStudents(updatedStudents);
+        setEditingStudent(null);
+        setShowForm(false);
+        setFormErrors({});
+        showNotification('✏️ Student updated successfully! (Local)', 'info');
+        setLoading(false);
+      }
+    } catch (error) {
+      showNotification(error.message || 'Failed to update student', 'error');
       setLoading(false);
-      showNotification('✏️ Student updated successfully!', 'info');
-    }, 1000);
+    }
   };
 
   const handleDeleteClick = (student) => {
@@ -244,24 +382,37 @@ function App() {
     setShowDeleteModal(true);
   };
 
-  const confirmDelete = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setStudents(students.filter(s => s.id !== studentToDelete.id));
-      setShowDeleteModal(false);
-      setStudentToDelete(null);
+  const confirmDelete = async () => {
+    try {
+      setLoading(true);
+      
+      // Try to delete from backend
+      try {
+        await api.deleteStudent(studentToDelete.id);
+        await loadData();
+        setShowDeleteModal(false);
+        setStudentToDelete(null);
+        showNotification('🗑️ Student deleted successfully!', 'error');
+      } catch (error) {
+        // Fallback to local state
+        setStudents(students.filter(s => s.id !== studentToDelete.id));
+        setShowDeleteModal(false);
+        setStudentToDelete(null);
+        showNotification('🗑️ Student deleted successfully! (Local)', 'error');
+        setLoading(false);
+      }
+    } catch (error) {
+      showNotification(error.message || 'Failed to delete student', 'error');
       setLoading(false);
-      showNotification('🗑️ Student deleted successfully!', 'error');
-    }, 800);
+    }
   };
 
   const handleExport = () => {
-    const exportData = filteredStudents.map(({ avatar, ...rest }) => rest);
+    const exportData = filteredStudents.map(({ ...rest }) => rest);
     const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Students");
     
-    // Auto-size columns
     const colWidths = [];
     const headers = Object.keys(exportData[0] || {});
     headers.forEach(header => {
@@ -285,22 +436,6 @@ function App() {
     return sortConfig.direction === 'asc' ? '↑' : '↓';
   };
 
-  // Calculate stats
-  const stats = {
-    total: students.length,
-    averageAge: Math.round(students.reduce((acc, s) => acc + s.age, 0) / students.length) || 0,
-    computerScience: students.filter(s => s.course === 'Computer Science').length,
-    engineering: students.filter(s => s.course === 'Engineering').length,
-    activeStudents: students.filter(s => s.status === 'active').length,
-    averageGrade: calculateAverageGrade(students)
-  };
-
-  function calculateAverageGrade(students) {
-    const gradeMap = { 'A+': 4.3, 'A': 4.0, 'A-': 3.7, 'B+': 3.3, 'B': 3.0, 'B-': 2.7, 'C+': 2.3, 'C': 2.0 };
-    const total = students.reduce((acc, s) => acc + (gradeMap[s.grade] || 0), 0);
-    return (total / students.length).toFixed(2) || '0.00';
-  }
-
   // Student Form Component
   const StudentForm = ({ student, onSubmit, onCancel }) => {
     const [formData, setFormData] = useState({
@@ -316,7 +451,6 @@ function App() {
     const handleChange = (e) => {
       const { name, value } = e.target;
       setFormData({ ...formData, [name]: value });
-      // Clear error for this field
       if (formErrors[name]) {
         setFormErrors({ ...formErrors, [name]: null });
       }
@@ -494,7 +628,7 @@ function App() {
             <h1>
               <span className="gradient-text">Student Management System</span>
             </h1>
-            <p className="subtitle">📚 Efficiently manage your student records with our premium dashboard</p>
+            <p className="subtitle">📚 Full-Stack Application with NestJS Backend</p>
           </div>
           <div className="header-decoration">
             <div className="shape shape-1"></div>
@@ -509,7 +643,7 @@ function App() {
             <div className="stat-content">
               <span className="stat-label">Total Students</span>
               <span className="stat-value">{stats.total}</span>
-              <span className="stat-trend positive">+12% this month</span>
+              <span className="stat-trend positive">in database</span>
             </div>
           </div>
           <div className="stat-card" style={{ '--delay': '0.1s' }}>
@@ -525,7 +659,7 @@ function App() {
             <div className="stat-content">
               <span className="stat-label">CS Students</span>
               <span className="stat-value">{stats.computerScience}</span>
-              <span className="stat-trend">{Math.round(stats.computerScience/stats.total*100)}% of total</span>
+              <span className="stat-trend">{Math.round((stats.computerScience/stats.total)*100) || 0}% of total</span>
             </div>
           </div>
           <div className="stat-card" style={{ '--delay': '0.3s' }}>
@@ -541,7 +675,7 @@ function App() {
             <div className="stat-content">
               <span className="stat-label">Active Students</span>
               <span className="stat-value">{stats.activeStudents}</span>
-              <span className="stat-trend">{Math.round(stats.activeStudents/stats.total*100)}% active</span>
+              <span className="stat-trend">{Math.round((stats.activeStudents/stats.total)*100) || 0}% active</span>
             </div>
           </div>
           <div className="stat-card" style={{ '--delay': '0.5s' }}>
@@ -599,7 +733,7 @@ function App() {
               <div className="double-bounce2"></div>
             </div>
             <p className="loading-text">Loading student data...</p>
-            <p className="loading-subtext">Please wait while we fetch the records</p>
+            <p className="loading-subtext">Connecting to backend server</p>
           </div>
         )}
 
@@ -648,7 +782,7 @@ function App() {
                       <td>
                         <div className="student-info">
                           <div className="student-avatar">
-                            {student.avatar}
+                            {student.name?.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2)}
                           </div>
                           <div className="student-details">
                             <span className="student-name">{student.name}</span>
@@ -668,17 +802,23 @@ function App() {
                         <span className="course-badge">{student.course}</span>
                       </td>
                       <td>
-                        <span className={`grade-badge grade-${student.grade.replace('+', 'plus').replace('-', 'minus')}`}>
+                        <span className={`grade-badge grade-${student.grade?.replace('+', 'plus').replace('-', 'minus')}`}>
                           {student.grade}
                         </span>
                       </td>
                       <td>
                         <div className="date-info">
-                          <span className="date">{new Date(student.enrollmentDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                          <span className="date">
+                            {student.enrollmentDate ? new Date(student.enrollmentDate).toLocaleDateString('en-US', { 
+                              month: 'short', 
+                              day: 'numeric', 
+                              year: 'numeric' 
+                            }) : 'N/A'}
+                          </span>
                         </div>
                       </td>
                       <td>
-                        <span className={`status-badge status-${student.status}`}>
+                        <span className={`status-badge status-${student.status || 'active'}`}>
                           {student.status === 'active' ? '🟢 Active' : '⚪ Inactive'}
                         </span>
                       </td>
@@ -704,7 +844,7 @@ function App() {
                           </button>
                           <button 
                             className="view-btn"
-                            onClick={() => alert(`Student Details:\n\nName: ${student.name}\nEmail: ${student.email}\nPhone: ${student.phone}\nAddress: ${student.address}`)}
+                            onClick={() => alert(`Student Details:\n\nName: ${student.name}\nEmail: ${student.email}\nPhone: ${student.phone || 'N/A'}\nAddress: ${student.address || 'N/A'}`)}
                             title="View details"
                           >
                             👁️
